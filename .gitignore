@@ -3,7 +3,11 @@ obj/
 libs/
 build/
 bin/
+release/
 *.so
+.gradle/
+.cxx/
+local.properties
 
 # macOS
 .DS_Store

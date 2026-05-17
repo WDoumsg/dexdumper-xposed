@@ -41,6 +41,7 @@ DexDumper features an advanced runtime configuration system that allows you to c
 ### Prerequisites
 
 - Android NDK (for native compilation)
+- Android Gradle Plugin / Gradle (for the Xposed module APK)
 - Termux app (for on-device building)
 
 > 💡 Tip:
@@ -48,24 +49,40 @@ DexDumper features an advanced runtime configuration system that allows you to c
 
 ### Build Instructions
 
-#### Using NDK Build
+#### Project Modules
+
+The repository now has two Gradle build modules:
+
+- `native-dumper` - wraps the existing C/NDK dumper and builds `libdexdumper.so` as a standalone Android library.
+- `xposed-module` - Kotlin Android APK module for Xposed/LSPosed injection. It depends on `native-dumper` and packages the generated `libdexdumper.so` into the APK.
+
+#### Using CMake / Gradle
 
 ```bash
 # Clone the repository
 git clone https://github.com/muhammadrizwan87/dexdumper.git
 cd dexdumper
 
-# Set NDK path (adjust according to your setup)
-export NDK_HOME=/path/to/your/ndk
-# export NDK_HOME=/data/data/com.termux/files/home/android-sdk/ndk/24.0.8215888
+# Build the native Android library for all configured ABIs
+./gradlew :native-dumper:assembleDebug
 
-# Build for all architectures
-$NDK_HOME/ndk-build NDK_PROJECT_PATH=. NDK_APPLICATION_MK=./jni/Application.mk
-
-# Output will be in libs/ directory
-ls libs/
-# armeabi-v7a/ arm64-v8a/ x86/ x86_64/
+# Output AAR:
+ls native-dumper/build/outputs/aar/
 ```
+
+#### Build Xposed / LSPosed Module APK
+
+```bash
+# Build the module APK. The native-dumper module is built and packaged into the APK.
+./gradlew :xposed-module:assembleDebug
+
+# Output:
+# xposed-module/build/outputs/apk/debug/xposed-module-debug.apk
+```
+
+The APK contains the Xposed entrypoint and the native `libdexdumper.so` for all configured ABIs.
+
+The Xposed API is declared as `compileOnly("de.robv.android.xposed:api:82")` in `xposed-module/build.gradle.kts` and resolved from `https://artifactory.appodeal.com/appodeal-public/`. It is not packaged into the APK because the framework provides it at runtime.
 
 ### Installation & Usage
 
@@ -88,7 +105,7 @@ public class MyApp extends Application {
 }
 ```
 
-**2. Update build.gradle:**
+**2. Update build.gradle / build.gradle.kts:**
 ```gradle
 android {
     sourceSets {
@@ -120,6 +137,25 @@ android {
 - lib/arm64-v8a/libdexdumper.so
 - lib/x86/libdexdumper.so
 - lib/x86_64/libdexdumper.so
+
+#### Option C: Xposed / LSPosed Module
+
+This option avoids modifying the target APK. It still requires an Xposed-compatible injection environment such as LSPosed, Magisk/Zygisk-based setups, or a compatible virtual Xposed environment.
+
+**1. Build and install the module APK:**
+
+```bash
+gradle :xposed-module:assembleDebug
+adb install -r xposed-module/build/outputs/apk/debug/xposed-module-debug.apk
+```
+
+**2. Enable the module in LSPosed/Xposed.**
+
+For LSPosed, set the module scope to the app you are authorized to test. The module filters out system apps and secondary processes by default.
+
+**3. Run the target app.**
+
+The Xposed entry hooks `Application.attach(Context)`, extracts the matching ABI `libdexdumper.so` from the module APK into the target app code cache, and calls `System.load(...)` with the extracted absolute path. The native constructor then starts the normal DexDumper scan thread.
 
 ## 📁 Output Locations
 

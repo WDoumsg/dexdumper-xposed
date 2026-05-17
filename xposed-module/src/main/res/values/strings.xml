@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">DexDumper Xposed</string>
+    <string name="xposed_description">Injects libdexdumper.so into scoped applications and dumps in-memory DEX files.</string>
+</resources>
