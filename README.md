@@ -6,6 +6,8 @@
 
 DexDumper is an advanced Android library that performs runtime memory analysis to detect and extract DEX files from within applications. Unlike traditional methods that require root privileges or external tools, DexDumper operates entirely within the application's own process space.
 
+This repository is based on the original DexDumper project by [muhammadrizwan87](https://github.com/muhammadrizwan87/dexdumper). This version keeps the original native dumping logic and adds a Gradle-based Android project plus an Xposed / LSPosed module, so the dumper can be injected into selected apps directly without manually patching the target APK.
+
 ## ✨ Main Features
 
 - **🕵️‍♂️ Non-Root Operation** - Works on standard Android devices without root access
@@ -15,6 +17,7 @@ DexDumper is an advanced Android library that performs runtime memory analysis t
 - **📊 Duplicate Prevention** - SHA1 checksum and inode-based duplicate detection
 - **🧹 Exclusion Control** - SHA1-based exclusion list to skip unwanted DEX files
 - **⚙️ Runtime Configuration** - Dynamic configuration without recompiling via external config files
+- **🧩 Xposed / LSPosed Injection** - Build an installable module APK and select target apps from LSPosed scope instead of modifying APK files manually
 
 ## 💡 Why Choose DexDumper?
 
@@ -40,12 +43,11 @@ DexDumper features an advanced runtime configuration system that allows you to c
 
 ### Prerequisites
 
-- Android NDK (for native compilation)
-- Android Gradle Plugin / Gradle (for the Xposed module APK)
-- Termux app (for on-device building)
+- JDK 17
+- Android SDK with Android Gradle Plugin support
+- Android NDK and CMake installed through Android Studio SDK Manager
 
-> 💡 Tip:
-> If you encounter issues with NDK builds or Termux setup, you can use the GitHub Actions workflow to auto-compile the source — no manual setup needed, handles dependencies, and builds for all architectures.
+The project uses the checked-in Gradle wrapper. You do not need to run `ndk-build` manually; Android Gradle Plugin invokes CMake for `native-dumper`.
 
 ### Build Instructions
 
@@ -56,28 +58,45 @@ The repository now has two Gradle build modules:
 - `native-dumper` - wraps the existing C/NDK dumper and builds `libdexdumper.so` as a standalone Android library.
 - `xposed-module` - Kotlin Android APK module for Xposed/LSPosed injection. It depends on `native-dumper` and packages the generated `libdexdumper.so` into the APK.
 
-#### Using CMake / Gradle
+#### Clone
 
 ```bash
-# Clone the repository
-git clone https://github.com/muhammadrizwan87/dexdumper.git
+git clone git@github.com:WDoumsg/dexdumper.git
 cd dexdumper
+```
 
-# Build the native Android library for all configured ABIs
+If Gradle cannot find the Android SDK, create `local.properties`:
+
+```properties
+sdk.dir=/path/to/Android/sdk
+```
+
+#### Build Native Library AAR
+
+Use this when you only need the native library module output:
+
+```bash
 ./gradlew :native-dumper:assembleDebug
+```
 
-# Output AAR:
-ls native-dumper/build/outputs/aar/
+Output:
+
+```text
+native-dumper/build/outputs/aar/native-dumper-debug.aar
 ```
 
 #### Build Xposed / LSPosed Module APK
 
-```bash
-# Build the module APK. The native-dumper module is built and packaged into the APK.
-./gradlew :xposed-module:assembleDebug
+Use this for direct injection through LSPosed/Xposed. This task also builds `native-dumper` and packages `libdexdumper.so` for all configured ABIs into the APK.
 
-# Output:
-# xposed-module/build/outputs/apk/debug/xposed-module-debug.apk
+```bash
+./gradlew :xposed-module:assembleDebug
+```
+
+Output:
+
+```text
+xposed-module/build/outputs/apk/debug/xposed-module-debug.apk
 ```
 
 The APK contains the Xposed entrypoint and the native `libdexdumper.so` for all configured ABIs.
@@ -86,9 +105,11 @@ The Xposed API is declared as `compileOnly("de.robv.android.xposed:api:82")` in 
 
 ### Installation & Usage
 
-Ensure that the native library is loaded within the class initializer of the application’s main entry-point class.
+For most LSPosed/Xposed use cases, build and install `xposed-module-debug.apk` directly. The manual integration options below are only needed when you want to embed or patch `libdexdumper.so` yourself.
 
 #### Option A: Integration in Android App
+
+Build `native-dumper-debug.aar` first, then add it to your Android project or extract the JNI libraries from the AAR if your project still uses a `jniLibs` folder.
 
 **1. Add to your project:**
 ```java
@@ -140,18 +161,18 @@ android {
 
 #### Option C: Xposed / LSPosed Module
 
-This option avoids modifying the target APK. It still requires an Xposed-compatible injection environment such as LSPosed, Magisk/Zygisk-based setups, or a compatible virtual Xposed environment.
+This is the recommended workflow for direct injection. It avoids modifying the target APK and relies on an Xposed-compatible environment such as LSPosed, Magisk/Zygisk-based setups, or a compatible virtual Xposed environment.
 
 **1. Build and install the module APK:**
 
 ```bash
-gradle :xposed-module:assembleDebug
+./gradlew :xposed-module:assembleDebug
 adb install -r xposed-module/build/outputs/apk/debug/xposed-module-debug.apk
 ```
 
 **2. Enable the module in LSPosed/Xposed.**
 
-For LSPosed, set the module scope to the app you are authorized to test. The module filters out system apps and secondary processes by default.
+For LSPosed, set the module scope to the app you are authorized to test. No hard-coded package list is required in this project. The module filters out system apps and secondary processes by default.
 
 **3. Run the target app.**
 
